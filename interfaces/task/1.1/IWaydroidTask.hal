@@ -37,11 +37,13 @@ interface IWaydroidTask extends @1.0::IWaydroidTask {
     oneway moveTaskToFront(uint32_t taskID);
 
     /**
-     * Whether the task is in Android's window hierarchy. A task that ended
-     * (its last activity finished, removed, process gone with it) is not;
-     * one in the recent apps only is not either: starting the app makes a
-     * new task. For a compositor that keeps the windows of tasks Android
-     * does not draw.
+     * Whether the task has an activity in Android's window hierarchy, or is
+     * one of the recent apps that Android's recents screen shows: a task
+     * that ended there (its last activity finished, process gone with it)
+     * starts again with moveTaskToFront. A task removed, or one that ended
+     * and is excluded from the recent apps (the package installer's
+     * dialogs), is not. For a compositor that keeps the windows of tasks
+     * Android does not draw.
      */
     taskExists(uint32_t taskID) generates (bool exists);
 

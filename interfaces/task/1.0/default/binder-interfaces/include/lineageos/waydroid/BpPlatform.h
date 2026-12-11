@@ -15,6 +15,7 @@ public:
   explicit BpPlatform(const ::android::sp<::android::IBinder>& _aidl_impl);
   virtual ~BpPlatform() = default;
   ::android::binder::Status getAppName(const ::android::String16& packageName, ::android::String16* _aidl_return) override;
+  ::android::binder::Status taskExists(int32_t taskId, bool* _aidl_return) override;
 };  // class BpPlatform
 
 }  // namespace waydroid

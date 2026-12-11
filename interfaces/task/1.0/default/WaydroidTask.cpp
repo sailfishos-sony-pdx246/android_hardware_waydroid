@@ -95,13 +95,43 @@ Return<void> WaydroidTask::moveTaskToFront(uint32_t taskID) {
     return Void();
 }
 
+sp<IPlatform> WaydroidTask::platform() {
+    std::lock_guard<std::mutex> lock(mPlatformLock);
+    if (mPlatform == nullptr) {
+        sp<IBinder> binderPlatform = android::defaultServiceManager()->getService(android::String16("waydroidplatform"));
+        if (binderPlatform != nullptr)
+            mPlatform = android::interface_cast<IPlatform>(binderPlatform);
+    }
+    return mPlatform;
+}
+
 Return<bool> WaydroidTask::taskExists(uint32_t taskID) {
     int32_t left, top, right, bottom;
     sp<IActivityTaskManager> atm = activityTaskManager();
     // Without the window manager nothing can be said: keep the task
     if (atm == nullptr || !atm->getTaskBounds(taskID, &left, &top, &right, &bottom).isOk())
         return true;
-    return right > left && bottom > top;
+    // Neither in the window hierarchy nor in the recent apps
+    if (right <= left || bottom <= top)
+        return false;
+    // getTaskBounds also finds a task that ended and stays in the recent apps (with the last
+    // bounds of a freeform task), also one excluded from them, such as the package installer's
+    // dialogs, which Android's recents screen does not show. WayDroidService tells (the Sailfish
+    // OS port's lineage-sdk); without it, such a task counts as existing.
+    sp<IPlatform> platformService = platform();
+    if (platformService == nullptr)
+        return true;
+    bool exists = true;
+    android::binder::Status status = platformService->taskExists(taskID, &exists);
+    if (!status.isOk()) {
+        if (status.transactionError() == android::DEAD_OBJECT) {
+            std::lock_guard<std::mutex> lock(mPlatformLock);
+            if (mPlatform == platformService)
+                mPlatform = nullptr;
+        }
+        return true;
+    }
+    return exists;
 }
 
 // WindowConfiguration.WINDOWING_MODE_UNDEFINED, ACTIVITY_TYPE_HOME
@@ -126,13 +156,9 @@ Return<void> WaydroidTask::showHome() {
 
 Return<void> WaydroidTask::getAppName(const hidl_string& packageName, getAppName_cb _hidl_cb) {
     android::String16 AppName;
-    if (mPlatform == nullptr) {
-        sp<IBinder> binderPlatform = android::defaultServiceManager()->getService(android::String16("waydroidplatform"));
-        if (binderPlatform != nullptr)
-            mPlatform = android::interface_cast<IPlatform>(binderPlatform);
-    }
-    if (mPlatform != nullptr)
-        mPlatform->getAppName(android::String16(packageName.c_str()), &AppName);
+    sp<IPlatform> platformService = platform();
+    if (platformService != nullptr)
+        platformService->getAppName(android::String16(packageName.c_str()), &AppName);
     android::String8 AppName8(AppName);
 #if __ANDROID_API__ >= 34
     const char* OutAppName = AppName8.c_str();

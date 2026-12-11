@@ -18,7 +18,8 @@ public:
   virtual ::android::binder::Status setFocusedTask(int32_t taskId) = 0;
   virtual ::android::binder::Status removeTask(int32_t taskId, bool* _aidl_return) = 0;
   virtual ::android::binder::Status removeAllVisibleRecentTasks() = 0;
-  // getTaskBounds(int taskId): empty for a task not in the hierarchy
+  // getTaskBounds(int taskId): empty for a task neither in the hierarchy nor in the recent
+  // apps; for one in the recent apps only, its last bounds if it was freeform
   virtual ::android::binder::Status getTaskBounds(int32_t taskId, int32_t* left, int32_t* top, int32_t* right, int32_t* bottom) = 0;
   // startActivityFromRecents(int taskId, in Bundle options), options null
   virtual ::android::binder::Status startActivityFromRecents(int32_t taskId, int32_t* _aidl_return) = 0;

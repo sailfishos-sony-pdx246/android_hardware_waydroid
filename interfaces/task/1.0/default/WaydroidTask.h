@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include <binder/IBinder.h>
 #include <binder/IServiceManager.h>
 #include <vendor/waydroid/task/1.1/IWaydroidTask.h>
@@ -58,6 +60,9 @@ struct WaydroidTask : public ::vendor::waydroid::task::V1_1::IWaydroidTask {
   private:
     sp<IActivityTaskManager> activityTaskManager();
     sp<IActivityTaskManager> mActivityTaskManager;
+    // WayDroidService, looked up once; again after its process ended
+    sp<IPlatform> platform();
+    std::mutex mPlatformLock;
     sp<IPlatform> mPlatform;
 };
 

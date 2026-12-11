@@ -114,7 +114,7 @@ void snapshot_inactive_app_window(struct display *display, struct window *window
 
     egl_render_to_pixels(display, window->snapshot_buffer.get());
 
-    wl_surface_attach(surface, window->snapshot_buffer->wl_buffer, 0, 0);
+    window->layers[0].attach_buffer(window->snapshot_buffer, display->released_buffers);
     wl_surface_damage(surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit(surface);
 
@@ -343,8 +343,18 @@ BufferTransform hwc_transform_to_buffer_transform(uint32_t hwc_transform) {
     }
 }
 
-void surface_context::attach_buffer(buffer& buf) {
-    wl_surface_attach(surface, buf.wl_buffer, 0, 0);
+void surface_context::attach_buffer(std::shared_ptr<buffer> buf, std::vector<std::shared_ptr<buffer>> &released) {
+    wl_surface_attach(surface, buf->wl_buffer, 0, 0);
+    if (attached && attached != buf)
+        released.push_back(std::move(attached));
+    attached = std::move(buf);
+}
+
+void surface_context::detach_buffer(std::vector<std::shared_ptr<buffer>> &released) {
+    wl_surface_attach(surface, nullptr, 0, 0);
+    if (attached)
+        released.push_back(std::move(attached));
+    attached = nullptr;
 }
 
 void surface_context::damage_surface(int32_t x, int32_t y, int32_t width, int32_t height) {
@@ -675,7 +685,8 @@ surface_context::~surface_context() {
     if (surface)
         wl_surface_destroy(surface);
 }
-surface_context::surface_context(surface_context&& other) : surface(other.surface), viewport(other.viewport) {
+surface_context::surface_context(surface_context&& other) : surface(other.surface), viewport(other.viewport),
+        attached(std::move(other.attached)) {
     other.surface = nullptr;
     other.viewport = nullptr;
 }
@@ -687,6 +698,7 @@ surface_context& surface_context::operator=(surface_context&& rhs) {
 
     surface = rhs.surface;
     viewport = rhs.viewport;
+    attached = std::move(rhs.attached);
 
     rhs.surface = nullptr;
     rhs.viewport = nullptr;

@@ -85,7 +85,7 @@ namespace {
         return src;
     }
 
-    buffer *find_cached_buffer(waydroid_hwc_composer_device_1 *pdev, const buffer_metadata &metadata, buffer_handle_t handle) {
+    std::shared_ptr<buffer> find_cached_buffer(waydroid_hwc_composer_device_1 *pdev, const buffer_metadata &metadata, buffer_handle_t handle) {
         auto it = pdev->display->buffer_map.find(handle);
         if (it != pdev->display->buffer_map.end()) {
             /* FIXME We can't be sure that our cached buffer actually refers to the buffer corresponding to the given handle
@@ -94,13 +94,13 @@ namespace {
             if (it->second->metadata != metadata) {
                 pdev->display->buffer_map.erase(it);
             } else {
-                return it->second.get();
+                return it->second;
             }
         }
         return nullptr;
     }
 
-    buffer *get_wl_buffer(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1_t *layer, size_t pos) {
+    std::shared_ptr<buffer> get_wl_buffer(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1_t *layer, size_t pos) {
         if (!layer->handle) {
             ALOGE("cannot create a wayland buffer for a null handle");
             return nullptr;
@@ -108,7 +108,7 @@ namespace {
 
         const auto& gralloc_handler = pdev->gralloc_handler;
         auto metadata = gralloc_handler.get_buffer_metadata(pdev->display, layer, pos);
-        buffer *buf = find_cached_buffer(pdev, metadata, layer->handle);
+        std::shared_ptr<buffer> buf = find_cached_buffer(pdev, metadata, layer->handle);
 
         if (!buf) {
             std::unique_ptr<buffer> result;
@@ -122,11 +122,11 @@ namespace {
             }
             auto emplace_result = pdev->display->buffer_map.emplace(layer->handle, std::move(result));
             assert(emplace_result.second);
-            buf = emplace_result.first->second.get();
+            buf = emplace_result.first->second;
         }
 
         if (buf->isShm)
-            gralloc_handler.update_shm_buffer(pdev->display, buf);
+            gralloc_handler.update_shm_buffer(pdev->display, buf.get());
         return buf;
     }
 
@@ -337,7 +337,7 @@ static void apply_surface_damage(hwc_layer_1 *hwc_layer, surface_context &surfac
     });
 }
 
-static int apply_hwc_layer_to_surface_context(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index, surface_context &surface_context, buffer *buf = nullptr) {
+static int apply_hwc_layer_to_surface_context(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index, surface_context &surface_context, std::shared_ptr<buffer> buf = nullptr) {
     constexpr int acquireWarningMS = 100;
     int res = -1;
 
@@ -352,7 +352,7 @@ static int apply_hwc_layer_to_surface_context(waydroid_hwc_composer_device_1 *pd
     // TODO: Implement per-hwc_layer explicit synchronization
     hwc_layer->releaseFenceFd = -1;
 
-    surface_context.attach_buffer(*buf);
+    surface_context.attach_buffer(buf, pdev->display->released_buffers);
     apply_surface_damage(hwc_layer, surface_context);
     surface_context.set_buffer_transform(hwc_transform_to_buffer_transform(hwc_layer->transform));
     // Scaling can only be supported correctly with wp_viewport
@@ -384,7 +384,7 @@ out:
 }
 
 int apply_hwc_layer_to_window(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 *hwc_layer, size_t hwc_layer_index, window *window) {
-    buffer *buf = get_wl_buffer(pdev, hwc_layer, hwc_layer_index);
+    std::shared_ptr<buffer> buf = get_wl_buffer(pdev, hwc_layer, hwc_layer_index);
     if (!buf) {
         ALOGE("Failed to get wayland buffer");
         if (hwc_layer->acquireFenceFd != -1) {
@@ -421,7 +421,7 @@ int apply_hwc_layer_to_window(waydroid_hwc_composer_device_1 *pdev, hwc_layer_1 
         wp_presentation_feedback_add_listener(feedback,&feedback_listener, pdev);
     }
 
-    window->last_layer_buffer = buf;
+    window->last_layer_buffer = buf.get();
 
     // Snapshot buffer should be detached by now, clean up
     window->snapshot_buffer = nullptr;
@@ -480,6 +480,8 @@ static int hwc_set(struct hwc_composer_device_1* dev,size_t numDisplays,
         wl_surface_commit(window->surface);
     }
     wl_display_flush(pdev->display->display);
+    // The surfaces show their new buffers now
+    pdev->display->released_buffers.clear();
 
     sw_sync_timeline_inc(pdev->timeline_fd, 1);
     contents->retireFenceFd = sw_sync_fence_create(pdev->timeline_fd, "hwc_contents_release", ++pdev->next_sync_point);
@@ -864,7 +866,7 @@ void subsurface_cursor_handler::clear_previous_subsurface_if_needed(waydroid_hwc
 
         assert(window_it->second->layers.size() == 2);
         auto &last_layer = window_it->second->layers[window_it->second->layers.size() - 1];
-        wl_surface_attach(last_layer.surface, nullptr, 0, 0);
+        last_layer.detach_buffer(pdev->display->released_buffers);
         wl_surface_commit(last_layer.surface);
     }
     window_key = {};

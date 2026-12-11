@@ -372,7 +372,7 @@ int multi_window_mode::post_processing(waydroid_hwc_composer_device_1 *pdev, hwc
         if (window->lastLayer == 0)
             continue;
         for (int l = window->lastLayer; l < window->attached_layers && l < (int)window->layers.size(); ++l) {
-            wl_surface_attach(window->layers[l].surface, nullptr, 0, 0);
+            window->layers[l].detach_buffer(pdev->display->released_buffers);
             wl_surface_commit(window->layers[l].surface);
         }
         window->attached_layers = window->lastLayer;

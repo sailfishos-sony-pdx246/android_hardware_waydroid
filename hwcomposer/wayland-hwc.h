@@ -153,6 +153,12 @@ BufferTransform hwc_transform_to_buffer_transform(uint32_t hwc_transform);
 struct surface_context {
     struct wl_surface *surface;
     struct wp_viewport *viewport;
+    // The buffer the surface shows. The cache (display::buffer_map) drops
+    // its buffers at every geometry change; a surface keeps its own until
+    // it gets another one: the window of a task Android no longer draws
+    // (alien windows) keeps its last frame, also for the compositor's
+    // covers, which draw it again from the buffer.
+    std::shared_ptr<buffer> attached;
 
     surface_context() = default;
     surface_context(wl_surface *surface, wp_viewport *viewport);
@@ -161,7 +167,10 @@ struct surface_context {
     surface_context(surface_context &&other);
     surface_context &operator=(surface_context &&rhs);
 
-    void attach_buffer(buffer& buf);
+    // The buffer shown before goes into released, which is emptied once
+    // the new one is committed (hwc_set)
+    void attach_buffer(std::shared_ptr<buffer> buf, std::vector<std::shared_ptr<buffer>> &released);
+    void detach_buffer(std::vector<std::shared_ptr<buffer>> &released);
     void damage_surface(int32_t x, int32_t y, int32_t width, int32_t height);
     void set_buffer_transform(BufferTransform transform);
     void set_buffer_scale(double scale);
@@ -222,7 +231,7 @@ struct window {
 
     std::vector<layer> layers;
 
-    std::unique_ptr<buffer> snapshot_buffer;
+    std::shared_ptr<buffer> snapshot_buffer;
 
     std::string appID;
     std::string taskID;
@@ -401,7 +410,10 @@ struct display {
     std::map<uint32_t, std::string> layer_names;
     std::map<uint32_t, struct handleExt> layer_handles_ext;
     struct handleExt target_layer_handle_ext;
-    std::unordered_map<buffer_handle_t, std::unique_ptr<buffer>> buffer_map;
+    std::unordered_map<buffer_handle_t, std::shared_ptr<buffer>> buffer_map;
+    // Buffers a surface showed until this hwc_set: destroyed after the
+    // surfaces are committed with their new ones (surface_context)
+    std::vector<std::shared_ptr<buffer>> released_buffers;
     // Each buffer's own description from the gralloc mapper, by handle, with
     // the buffer's id to notice a handle reused for another buffer
     // (gralloc_handler.cpp)

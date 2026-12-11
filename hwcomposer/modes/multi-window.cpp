@@ -114,7 +114,8 @@ static bool shown_by_compositor(uint32_t format) {
 // that go into it are its task's layers plus, outside the task's layer
 // tree, its own (video and other SurfaceViews, "package/...") and
 // Android's keyboard and navigation bar (get_window). When one of them is
-// a buffer the compositor cannot show, SurfaceFlinger composes all of them
+// a buffer the compositor cannot show, or the bottom one does not fill the
+// screen (see below), SurfaceFlinger composes all of them
 // into its client target (RGBA, in the layer's colour space), which then
 // is the window's surface: the right colours, video below the app's
 // window as Android stacks it, and the video in the app's cover. Only
@@ -146,6 +147,7 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
         return;
 
     bool needed = false;
+    size_t bottom = contents->numHwLayers;
     std::vector<bool> in_top(contents->numHwLayers, false);
     for (size_t i = 0; i < contents->numHwLayers; ++i) {
         if (!candidate(i))
@@ -165,10 +167,31 @@ void multi_window_mode::choose_composed_layers(waydroid_hwc_composer_device_1 *p
         if (!top)
             continue;
         in_top[i] = true;
+        if (bottom == contents->numHwLayers)
+            bottom = i;
         const auto metadata = pdev->gralloc_handler.get_buffer_metadata(
             pdev->display, &contents->hwLayers[i], i);
         if (!shown_by_compositor(metadata.format))
             needed = true;
+    }
+    // The bottom layer goes into the window's own surface, which stays at
+    // the window's origin (window::layer::set_position), and the compositor
+    // gives the window's touches to that surface: they are mapped with the
+    // bottom layer's position (touch_handle_down). A bottom layer that does
+    // not fill the screen would be drawn in the wrong place and shift every
+    // touch on the window: Firefox's page, a SurfaceView below its window,
+    // starts under its toolbar, so a tap on the toolbar hit the page and
+    // Back in the navigation bar landed below the screen.
+    if (!needed && bottom < contents->numHwLayers) {
+        const hwc_rect_t &frame = contents->hwLayers[bottom].displayFrame;
+        for (size_t i = 0; i < contents->numHwLayers; ++i) {
+            if (contents->hwLayers[i].compositionType != HWC_FRAMEBUFFER_TARGET)
+                continue;
+            const hwc_rect_t &screen = contents->hwLayers[i].displayFrame;
+            needed = frame.left != screen.left || frame.top != screen.top
+                || frame.right != screen.right || frame.bottom != screen.bottom;
+            break;
+        }
     }
     if (!needed)
         return;

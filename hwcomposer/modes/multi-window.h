@@ -41,8 +41,9 @@ class multi_window_mode : public waydroid_mode {
                             split_layer_names_helper &infos, size_t count, bool prepared);
     // Alien windows: the layers SurfaceFlinger composes into its client
     // target for the window of the app on top (composed_key) because the
-    // compositor cannot show one of them (needs_composition); that target
-    // is then the window's only content
+    // compositor cannot show one of them, or the window's own surface
+    // cannot hold the bottom one (choose_composed_layers); that target is
+    // then the window's only content
     std::vector<bool> composed;
     std::string composed_key;
     std::string composed_package;
